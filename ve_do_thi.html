@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ứng Dụng Vẽ Đồ Thị Khoa Học - Đo Khoảng Chạy Hạt Alpha</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            cursor: crosshair;
+        }
+        .tab-active {
+            background-color: #0f172a;
+            color: #ffffff;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
+        }
+        .tab-inactive {
+            color: #475569;
+        }
+        .tab-inactive:hover {
+            color: #0f172a;
+            background-color: #e2e8f0;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-3 sm:p-5 lg:p-7">
+
+    <!-- Tooltip nổi khi di chuột qua các điểm thực nghiệm, giao điểm trục tung và R_max -->
+    <div id="plotTooltip" class="fixed pointer-events-none z-50 hidden bg-slate-900/95 text-white text-xs rounded-xl px-3.5 py-2.5 shadow-xl border border-slate-700 backdrop-blur-sm mono leading-relaxed"></div>
+
+    <div class="max-w-7xl mx-auto space-y-5">
+        <!-- Header & Main Control Panel -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-5 md:p-6">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-100 pb-5">
+                <div>
+                    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-2">
+                        <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+                        Vật Lý Hạt Nhân • Thực Nghiệm Đo Khoảng Chạy Hạt Alpha
+                    </div>
+                    <h1 class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
+                        Đồ Thị Hồi Quy &amp; Thực Nghiệm Khoảng Chạy Hạt Alpha (R<sub>tb</sub>, R<sub>max</sub>)
+                    </h1>
+                    <p class="text-sm text-slate-500 mt-1">
+                        Phương trình hồi quy: <span class="mono font-medium text-slate-700">N = (a ± Δa)·ln(x) + (b ± Δb)</span>
+                        &nbsp;•&nbsp; <span class="mono font-medium text-slate-700">R<sub>tb</sub> = e<sup>-b/2a</sup></span>
+                        &nbsp;•&nbsp; <span class="mono font-medium text-rose-600">R<sub>max</sub> = e<sup>-b/a</sup></span> (tại <span class="mono">N = 0</span>)
+                    </p>
+                </div>
+
+                <!-- Export High-Res Buttons -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button id="btnExportGrid" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-sm transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        Tải PNG Lưới 2×2 (Chuẩn LaTeX)
+                    </button>
+                    <button id="btnExportCombined" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        Tải PNG Đồ Thị Gộp 4 Đỉnh
+                    </button>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs & Coordinate Controls -->
+            <div class="pt-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center gap-3">
+                    <!-- View Mode Tabs -->
+                    <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/60">
+                        <button id="tabGrid" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold transition tab-active">
+                            Lưới 4 đồ thị (2×2)
+                        </button>
+                        <button id="tabCombined" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold transition tab-inactive">
+                            Đồ thị gộp 4 đỉnh
+                        </button>
+                        <button id="tabTable" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold transition tab-inactive">
+                            Bảng số liệu &amp; Thông số
+                        </button>
+                    </div>
+
+                    <!-- Axis Coordinate Switch (Mặc định trục ln(x) để xem rõ giao điểm trục tung) -->
+                    <div class="inline-flex rounded-xl bg-indigo-50/80 p-1 border border-indigo-100">
+                        <button id="modeX" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold transition text-indigo-900 hover:bg-indigo-100/70">
+                            Trục x (mm) - Đường cong
+                        </button>
+                        <button id="modeLnX" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow-sm">
+                            Trục ln(x) - Tuyến tính
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Visibility Checkboxes -->
+                <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="chkExpPoints" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                        <span>Điểm thực nghiệm (12 điểm)</span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="chkPoissonErr" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                        <span>Thanh sai số (±√N)</span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="chkErrorBand" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                        <span>Dải sai số hồi quy (±ΔN)</span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="chkRtbLine" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                        <span>Hiện R<sub>tb</sub></span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="chkRmaxPoint" checked class="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-slate-300">
+                        <span class="font-semibold text-rose-700">Hiện R<sub>max</sub> (N=0)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary Cards for 4 Peaks (Including R_tb & R_max) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="summaryCards"></div>
+
+        <!-- SECTION 1: 2x2 Grid View -->
+        <div id="sectionGrid" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                    Lưới 4 Đồ Thị Thực Nghiệm &amp; Hồi Quy (Đỉnh 1 – Đỉnh 4)
+                </h2>
+                <span class="text-xs text-slate-500">Di chuột lên các điểm đo, giao điểm trục tung (0, b) hoặc R<sub>max</sub> để xem chi tiết tọa độ (x, N)</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Peak 1 -->
+                <div class="border border-slate-200 rounded-xl p-3 bg-white flex flex-col shadow-2xs">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">Đỉnh 1</span>
+                            <span class="text-xs mono text-slate-600">R<sub>tb</sub> = 7.40 mm • R<sub>max</sub> = 54.79 mm</span>
+                        </div>
+                        <button onclick="downloadSinglePlot(0)" class="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                            Tải PNG Đỉnh 1
+                        </button>
+                    </div>
+                    <canvas id="canvasPeak0" width="840" height="560"></canvas>
+                </div>
+
+                <!-- Peak 2 -->
+                <div class="border border-slate-200 rounded-xl p-3 bg-white flex flex-col shadow-2xs">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">Đỉnh 2</span>
+                            <span class="text-xs mono text-slate-600">R<sub>tb</sub> = 7.29 mm • R<sub>max</sub> = 53.13 mm</span>
+                        </div>
+                        <button onclick="downloadSinglePlot(1)" class="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                            Tải PNG Đỉnh 2
+                        </button>
+                    </div>
+                    <canvas id="canvasPeak1" width="840" height="560"></canvas>
+                </div>
+
+                <!-- Peak 3 -->
+                <div class="border border-slate-200 rounded-xl p-3 bg-white flex flex-col shadow-2xs">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">Đỉnh 3</span>
+                            <span class="text-xs mono text-slate-600">R<sub>tb</sub> = 7.46 mm • R<sub>max</sub> = 55.64 mm</span>
+                        </div>
+                        <button onclick="downloadSinglePlot(2)" class="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                            Tải PNG Đỉnh 3
+                        </button>
+                    </div>
+                    <canvas id="canvasPeak2" width="840" height="560"></canvas>
+                </div>
+
+                <!-- Peak 4 -->
+                <div class="border border-slate-200 rounded-xl p-3 bg-white flex flex-col shadow-2xs">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-md">Đỉnh 4</span>
+                            <span class="text-xs mono text-slate-600">R<sub>tb</sub> = 7.43 mm • R<sub>max</sub> = 55.22 mm</span>
+                        </div>
+                        <button onclick="downloadSinglePlot(3)" class="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                            Tải PNG Đỉnh 4
+                        </button>
+                    </div>
+                    <canvas id="canvasPeak3" width="840" height="560"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 2: Combined Plot View -->
+        <div id="sectionCombined" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 hidden">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                    Đồ Thị Tổng Hợp So Sánh 4 Đỉnh Trên Cùng Hệ Trục Tọa Độ
+                </h2>
+                <span class="text-xs text-slate-500">Hiển thị đồng thời 48 điểm thực nghiệm (4×12 điểm), 4 đường hồi quy kéo dài đến trục tung, R<sub>tb</sub> và R<sub>max</sub></span>
+            </div>
+            <div class="border border-slate-200 rounded-xl p-3 bg-white">
+                <canvas id="canvasCombined" width="1240" height="680"></canvas>
+            </div>
+        </div>
+
+        <!-- SECTION 3: Full Experimental Data & Regression Parameters Table -->
+        <div id="sectionTable" class="space-y-6 hidden">
+            <!-- Bảng tổng hợp thông số hồi quy, R_tb và R_max -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+                <h2 class="text-base font-bold text-slate-800 mb-4 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                    Bảng 1: Tổng Hợp Tham Số Hồi Quy Tuyến Tính, Khoảng Chạy Trung Bình (R<sub>tb</sub>) &amp; Tầm Bay Cực Đại (R<sub>max</sub>)
+                </h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-700 border-y border-slate-200">
+                                <th class="py-3 px-4 font-bold">Đỉnh phổ</th>
+                                <th class="py-3 px-4 font-bold">Hệ số góc a ± Δa</th>
+                                <th class="py-3 px-4 font-bold">Tung độ gốc b ± Δb</th>
+                                <th class="py-3 px-4 font-bold">Phương trình hồi quy N(x)</th>
+                                <th class="py-3 px-4 font-bold text-indigo-700">R<sub>tb</sub> = e<sup>-b/2a</sup> (mm)</th>
+                                <th class="py-3 px-4 font-bold text-rose-700">R<sub>max</sub> = e<sup>-b/a</sup> (mm)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="regressionSummaryBody" class="divide-y divide-slate-200 mono text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Bảng 12 điểm tọa độ thực nghiệm -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                    <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                        Bảng 2: Tọa Độ 12 Điểm Thực Nghiệm x (mm) và Số Đếm Hạt N (Xung) Của 4 Đỉnh
+                    </h2>
+                    <span class="text-xs text-slate-500">Số liệu trích xuất trực tiếp từ bảng đo thực nghiệm (tọa độ x, N)</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-700 border-y border-slate-200">
+                                <th class="py-3 px-3 font-bold text-center">STT</th>
+                                <th class="py-3 px-3 font-bold text-right">Khoảng cách x (mm)</th>
+                                <th class="py-3 px-3 font-bold text-right">ln(x)</th>
+                                <th class="py-3 px-3 font-bold text-right text-blue-700">Đỉnh 1 (N<sub>1</sub> thực nghiệm / N<sub>1</sub> lý thuyết)</th>
+                                <th class="py-3 px-3 font-bold text-right text-emerald-700">Đỉnh 2 (N<sub>2</sub> thực nghiệm / N<sub>2</sub> lý thuyết)</th>
+                                <th class="py-3 px-3 font-bold text-right text-amber-700">Đỉnh 3 (N<sub>3</sub> thực nghiệm / N<sub>3</sub> lý thuyết)</th>
+                                <th class="py-3 px-3 font-bold text-right text-rose-700">Đỉnh 4 (N<sub>4</sub> thực nghiệm / N<sub>4</sub> lý thuyết)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="experimentalTableBody" class="divide-y divide-slate-100 mono text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Mảng 12 giá trị khoảng cách x (mm) chung cho cả 4 đỉnh
+        const commonX = [3.03, 7.03, 11.03, 15.03, 19.03, 23.03, 27.03, 31.03, 35.03, 39.03, 43.03, 47.03];
+
+        // Dữ liệu đầy đủ của 4 đỉnh (Hệ số hồi quy, R_tb, R_max và 12 tọa độ điểm thực nghiệm)
+        const peaksData = [
+            {
+                id: 1,
+                name: "Đỉnh 1",
+                a: -368.9020,
+                da: 8.2807,
+                b: 1476.8874,
+                db: 28.7352,
+                rtb: 7.4019,
+                drtb: 0.4401,
+                yExp: [1131, 846, 661, 441, 343, 297, 212, 181, 140, 120, 117, 94],
+                color: "#1d4ed8",      // Blue 700
+                pointFill: "#2563eb",
+                fillColor: "rgba(29, 78, 216, 0.13)",
+                badgeClass: "bg-blue-50 text-blue-700 border-blue-200"
+            },
+            {
+                id: 2,
+                name: "Đỉnh 2",
+                a: -369.8345,
+                da: 8.1329,
+                b: 1469.2806,
+                db: 28.3496,
+                rtb: 7.2893,
+                drtb: 0.4236,
+                yExp: [1149, 876, 679, 387, 345, 245, 209, 158, 166, 110, 95, 81],
+                color: "#047857",      // Emerald 700
+                pointFill: "#059669",
+                fillColor: "rgba(4, 120, 87, 0.13)",
+                badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200"
+            },
+            {
+                id: 3,
+                name: "Đỉnh 3",
+                a: -371.1432,
+                da: 8.2684,
+                b: 1491.5597,
+                db: 28.7347,
+                rtb: 7.4589,
+                drtb: 0.4414,
+                yExp: [1126, 842, 657, 443, 367, 286, 234, 230, 150, 113, 116, 93],
+                color: "#b45309",      // Amber 700
+                pointFill: "#d97706",
+                fillColor: "rgba(180, 83, 9, 0.13)",
+                badgeClass: "bg-amber-50 text-amber-700 border-amber-200"
+            },
+            {
+                id: 4,
+                name: "Đỉnh 4",
+                a: -339.4975,
+                da: 7.9185,
+                b: 1361.8438,
+                db: 27.5054,
+                rtb: 7.4311,
+                drtb: 0.4599,
+                yExp: [1051, 775, 602, 415, 331, 239, 201, 168, 158, 125, 93, 84],
+                color: "#be123c",      // Rose 700
+                pointFill: "#e11d48",
+                fillColor: "rgba(190, 18, 60, 0.13)",
+                badgeClass: "bg-rose-50 text-rose-700 border-rose-200"
+            }
+        ];
+
+        // Tính toán tự động R_max = exp(-b/a) và sai số lan truyền dR_max cho từng đỉnh
+        peaksData.forEach(p => {
+            p.rmax = Math.exp(-p.b / p.a);
+            p.lnRmax = -p.b / p.a;
+            // Công thức lan truyền sai số: dR_max = R_max * sqrt((db/a)^2 + (b*da/a^2)^2)
+            const termB = p.db / p.a;
+            const termA = (p.b * p.da) / (p.a * p.a);
+            p.drmax = p.rmax * Math.sqrt(termB * termB + termA * termA);
+            p.points = commonX.map((xVal, idx) => ({
+                stt: idx + 1,
+                x: xVal,
+                lnx: Math.log(xVal),
+                nExp: p.yExp[idx],
+                nFit: p.a * Math.log(xVal) + p.b
+            }));
+        });
+
+        // Trạng thái hiển thị của ứng dụng (Mặc định trục ln(x) để thấy ngay đường tuyến tính cắt trục tung)
+        let state = {
+            activeTab: 'grid',       // 'grid' | 'combined' | 'table'
+            axisMode: 'lnx',         // 'lnx' hoặc 'x' (mm)
+            showExpPoints: true,
+            showPoissonErr: false,
+            showErrorBand: true,
+            showRtbLine: true,
+            showRmaxPoint: true
+        };
+
+        // Lưu danh sách các vùng điểm trên từng canvas để bắt sự kiện hover tooltip
+        const interactiveHitboxes = new Map();
+
+        // 1. Render 4 thẻ tóm tắt thông số trên đầu trang
+        function renderSummaryCards() {
+            const container = document.getElementById('summaryCards');
+            container.innerHTML = peaksData.map(p => {
+                return `
+                <div class="rounded-2xl border border-slate-200/90 p-4 bg-white shadow-2xs flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                            <span class="inline-flex items-center gap-1.5 font-bold text-slate-900 text-sm">
+                                <span class="w-3 h-3 rounded-full" style="background:${p.color}"></span>
+                                ${p.name}
+                            </span>
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded-md border ${p.badgeClass}">
+                                12 điểm đo
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 my-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 mono">
+                            <div>
+                                <div class="text-[11px] text-slate-500 font-sans font-medium">Khoảng chạy R<sub>tb</sub></div>
+                                <div class="text-xs font-bold text-slate-900 mt-0.5">${p.rtb.toFixed(4)} <span class="font-normal text-slate-500">±${p.drtb.toFixed(2)} mm</span></div>
+                            </div>
+                            <div class="border-l border-slate-200 pl-2.5">
+                                <div class="text-[11px] text-rose-600 font-sans font-semibold">Tầm bay cực đại R<sub>max</sub></div>
+                                <div class="text-xs font-bold text-rose-700 mt-0.5">${p.rmax.toFixed(2)} <span class="font-normal text-rose-500">±${p.drmax.toFixed(2)} mm</span></div>
+                            </div>
+                        </div>
+
+                        <div class="text-xs text-slate-600 space-y-1 mono mt-2">
+                            <div>a = ${p.a.toFixed(4)} ± ${p.da.toFixed(4)}</div>
+                            <div>b = ${p.b.toFixed(4)} ± ${p.db.toFixed(4)}</div>
+                            <div class="text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                                ln(R<sub>tb</sub>) = ${Math.log(p.rtb).toFixed(4)} • ln(R<sub>max</sub>) = ${p.lnRmax.toFixed(4)}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        // 2. Render Bảng số liệu & Thông số
+        function renderDataTables() {
+            const regBody = document.getElementById('regressionSummaryBody');
+            regBody.innerHTML = peaksData.map(p => `
+                <tr class="hover:bg-slate-50/80">
+                    <td class="py-3 px-4 font-sans font-bold text-slate-900">
+                        <span class="inline-flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full" style="background:${p.color}"></span>
+                            ${p.name}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4">${p.a.toFixed(4)} ± ${p.da.toFixed(4)}</td>
+                    <td class="py-3 px-4">${p.b.toFixed(4)} ± ${p.db.toFixed(4)}</td>
+                    <td class="py-3 px-4 text-xs">N = (${p.a.toFixed(4)} ± ${p.da.toFixed(4)})ln(x) + (${p.b.toFixed(4)} ± ${p.db.toFixed(4)})</td>
+                    <td class="py-3 px-4 font-bold text-indigo-700">${p.rtb.toFixed(4)} ± ${p.drtb.toFixed(4)}</td>
+                    <td class="py-3 px-4 font-bold text-rose-700">${p.rmax.toFixed(2)} ± ${p.drmax.toFixed(2)} <span class="text-xs font-normal text-slate-500">(${p.rmax.toFixed(4)})</span></td>
+                </tr>
+            `).join('');
+
+            const expBody = document.getElementById('experimentalTableBody');
+            expBody.innerHTML = commonX.map((xVal, idx) => {
+                const lnx = Math.log(xVal);
+                return `
+                <tr class="hover:bg-slate-50/90">
+                    <td class="py-2.5 px-3 text-center font-semibold text-slate-500">${idx + 1}</td>
+                    <td class="py-2.5 px-3 text-right font-bold text-slate-900">${xVal.toFixed(2).replace('.', ',')}</td>
+                    <td class="py-2.5 px-3 text-right text-slate-600">${lnx.toFixed(4)}</td>
+                    ${peaksData.map(p => {
+                        const nExp = p.yExp[idx];
+                        const nFit = p.a * lnx + p.b;
+                        const diff = nExp - nFit;
+                        const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(1);
+                        return `
+                        <td class="py-2.5 px-3 text-right">
+                            <span class="font-bold text-slate-900">${nExp}</span>
+                            <span class="text-xs text-slate-400 ml-1">(${nFit.toFixed(1)} | ${diffStr})</span>
+                        </td>`;
+                    }).join('')}
+                </tr>
+                `;
+            }).join('');
+        }
+
+        // 3. Vẽ đồ thị khoa học cho từng đỉnh riêng lẻ
+        function drawSingleScientificPlot(canvas, peak) {
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width;
+            const height = canvas.height;
+            const hitList = [];
+
+            ctx.save();
+            // Nền trắng tinh khiết chuẩn báo cáo khoa học
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, width, height);
+
+            const padLeft = 86;
+            const padRight = 38;
+            const padTop = 58;
+            const padBottom = 66;
+            const plotW = width - padLeft - padRight;
+            const plotH = height - padTop - padBottom;
+
+            const isLn = state.axisMode === 'lnx';
+            const xMin = 0.0;
+            const xMax = isLn ? 4.3 : 62.0;
+            const yMin = 0;
+            const yMax = 1600;
+
+            const toCanvasX = (val) => padLeft + ((val - xMin) / (xMax - xMin)) * plotW;
+            const toCanvasY = (val) => padTop + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+            // Vẽ lưới ngang (Số đếm N từ 0 đến 1600, bước 200)
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            const yStep = 200;
+            for (let y = 0; y <= 1600; y += yStep) {
+                const cy = toCanvasY(y);
+                ctx.beginPath();
+                ctx.moveTo(padLeft, cy);
+                ctx.lineTo(padLeft + plotW, cy);
+                ctx.stroke();
+
+                ctx.fillStyle = "#334155";
+                ctx.font = "500 13px 'JetBrains Mono', monospace";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                ctx.fillText(y.toString(), padLeft - 10, cy);
+            }
+
+            // Vẽ lưới dọc (Trục hoành ln(x) từ 0.0 đến 4.0 hoặc x từ 0 đến 60)
+            if (isLn) {
+                for (let x = 0.0; x <= 4.0 + 0.001; x += 0.5) {
+                    const cx = toCanvasX(x);
+                    ctx.beginPath();
+                    ctx.moveTo(cx, padTop);
+                    ctx.lineTo(cx, padTop + plotH);
+                    ctx.stroke();
+
+                    ctx.fillStyle = "#334155";
+                    ctx.font = "500 13px 'JetBrains Mono', monospace";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(x.toFixed(1), cx, padTop + plotH + 10);
+                }
+            } else {
+                for (let x = 0; x <= 60; x += 10) {
+                    const cx = toCanvasX(x);
+                    ctx.beginPath();
+                    ctx.moveTo(cx, padTop);
+                    ctx.lineTo(cx, padTop + plotH);
+                    ctx.stroke();
+
+                    ctx.fillStyle = "#334155";
+                    ctx.font = "500 13px 'JetBrains Mono', monospace";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(x.toString(), cx, padTop + plotH + 10);
+                }
+            }
+
+            // Khung viền đồ thị
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(padLeft, padTop, plotW, plotH);
+
+            // Clip vùng bên trong đồ thị để vẽ đường hồi quy, dải sai số và điểm thực nghiệm
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(padLeft, padTop, plotW, plotH);
+            ctx.clip();
+
+            const numSteps = 320;
+            const upperPts = [];
+            const lowerPts = [];
+            const centerPts = [];
+
+            // Kéo dài đường hồi quy đến đúng trục tung ln(x) = 0 (tương ứng x = 1.0 mm)
+            const curveStart = isLn ? 0.0 : 1.0;
+            const curveEnd = isLn ? 4.25 : 60.0;
+
+            for (let i = 0; i <= numSteps; i++) {
+                const valX = curveStart + (i / numSteps) * (curveEnd - curveStart);
+                const lnx = isLn ? valX : Math.log(valX);
+                const nVal = peak.a * lnx + peak.b;
+                const dN = Math.sqrt(Math.pow(lnx * peak.da, 2) + Math.pow(peak.db, 2));
+
+                centerPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal) });
+                upperPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal + dN) });
+                lowerPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal - dN) });
+            }
+
+            // 1. Dải sai số hồi quy (±ΔN)
+            if (state.showErrorBand) {
+                ctx.fillStyle = peak.fillColor;
+                ctx.beginPath();
+                upperPts.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                    else ctx.lineTo(pt.x, pt.y);
+                });
+                for (let idx = lowerPts.length - 1; idx >= 0; idx--) {
+                    ctx.lineTo(lowerPts[idx].x, lowerPts[idx].y);
+                }
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // 2. Đường hồi quy
+            ctx.strokeStyle = peak.color;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            centerPts.forEach((pt, idx) => {
+                if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.stroke();
+
+            // 3. Gióng và đánh dấu điểm R_tb
+            const rtbPlotX = isLn ? Math.log(peak.rtb) : peak.rtb;
+            const rtbPlotY = peak.b / 2;
+            const cxRtb = toCanvasX(rtbPlotX);
+            const cyRtb = toCanvasY(rtbPlotY);
+
+            if (state.showRtbLine) {
+                ctx.save();
+                ctx.setLineDash([6, 4]);
+                ctx.strokeStyle = "#475569";
+                ctx.lineWidth = 1.4;
+
+                // Gióng xuống trục hoành
+                ctx.beginPath();
+                ctx.moveTo(cxRtb, cyRtb);
+                ctx.lineTo(cxRtb, padTop + plotH);
+                ctx.stroke();
+
+                // Gióng ngang sang trục tung
+                ctx.beginPath();
+                ctx.moveTo(padLeft, cyRtb);
+                ctx.lineTo(cxRtb, cyRtb);
+                ctx.stroke();
+                ctx.restore();
+
+                // Điểm R_tb tròn tâm màu
+                ctx.fillStyle = "#ffffff";
+                ctx.strokeStyle = "#0f172a";
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.arc(cxRtb, cyRtb, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = peak.color;
+                ctx.beginPath();
+                ctx.arc(cxRtb, cyRtb, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Nhãn R_tb đo kích thước động
+                const rtbText = `R_tb = ${peak.rtb.toFixed(2)} ± ${peak.drtb.toFixed(2)} mm`;
+                ctx.font = "600 11.5px 'JetBrains Mono', monospace";
+                const rtbBoxW = Math.ceil(ctx.measureText(rtbText).width + 16);
+                const lblX = Math.min(padLeft + plotW - rtbBoxW - 8, cxRtb + 10);
+                const lblY = cyRtb - 34;
+
+                ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+                ctx.strokeStyle = "#cbd5e1";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(lblX, lblY, rtbBoxW, 26, 5);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = "#0f172a";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                ctx.fillText(rtbText, lblX + 8, lblY + 13);
+            }
+
+            // 4. Vẽ 12 điểm tọa độ thực nghiệm (x, N)
+            if (state.showExpPoints) {
+                peak.points.forEach((pt) => {
+                    const plotXVal = isLn ? pt.lnx : pt.x;
+                    const cx = toCanvasX(plotXVal);
+                    const cy = toCanvasY(pt.nExp);
+
+                    // Thanh sai số thống kê Poisson ±sqrt(N) nếu bật
+                    if (state.showPoissonErr) {
+                        const errN = Math.sqrt(pt.nExp);
+                        const cyTop = toCanvasY(pt.nExp + errN);
+                        const cyBot = toCanvasY(Math.max(0, pt.nExp - errN));
+                        ctx.strokeStyle = "#334155";
+                        ctx.lineWidth = 1.2;
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cyTop);
+                        ctx.lineTo(cx, cyBot);
+                        ctx.moveTo(cx - 3.5, cyTop);
+                        ctx.lineTo(cx + 3.5, cyTop);
+                        ctx.moveTo(cx - 3.5, cyBot);
+                        ctx.lineTo(cx + 3.5, cyBot);
+                        ctx.stroke();
+                    }
+
+                    // Điểm đo thực nghiệm
+                    ctx.fillStyle = peak.pointFill;
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 1.8;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Viền mảnh bên ngoài giúp sắc nét khi in đen trắng
+                    ctx.strokeStyle = "#0f172a";
+                    ctx.lineWidth = 0.8;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    hitList.push({
+                        cx,
+                        cy,
+                        r: 9,
+                        peakName: peak.name,
+                        color: peak.color,
+                        stt: pt.stt,
+                        x: pt.x,
+                        lnx: pt.lnx,
+                        nExp: pt.nExp,
+                        nFit: pt.nFit
+                    });
+                });
+            }
+
+            ctx.restore(); // Hết vùng clip để vẽ điểm giao trục tung (0, b) và điểm R_max nằm trên biên khung đồ thị
+
+            // 5a. Đánh dấu giao điểm trục tung (ln(x) = 0, N = b) ở chế độ tuyến tính ln(x)
+            if (isLn) {
+                const cxIntercept = toCanvasX(0.0);
+                const cyIntercept = toCanvasY(peak.b);
+
+                ctx.fillStyle = "#ffffff";
+                ctx.strokeStyle = peak.color;
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.arc(cxIntercept, cyIntercept, 5.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = peak.color;
+                ctx.beginPath();
+                ctx.arc(cxIntercept, cyIntercept, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                hitList.push({
+                    cx: cxIntercept,
+                    cy: cyIntercept,
+                    r: 10,
+                    isYIntercept: true,
+                    peakName: peak.name,
+                    b: peak.b,
+                    db: peak.db
+                });
+            }
+
+            // 5b. Đánh dấu tầm bay cực đại R_max tại giao điểm trục hoành N = 0
+            if (state.showRmaxPoint) {
+                const rmaxPlotX = isLn ? peak.lnRmax : peak.rmax;
+                const cxRmax = toCanvasX(rmaxPlotX);
+                const cyRmax = toCanvasY(0);
+
+                // Vẽ hình thoi màu đỏ nổi bật tại (R_max, 0)
+                const dSize = 7;
+                ctx.fillStyle = "#e11d48";
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(cxRmax, cyRmax - dSize);
+                ctx.lineTo(cxRmax + dSize, cyRmax);
+                ctx.lineTo(cxRmax, cyRmax + dSize);
+                ctx.lineTo(cxRmax - dSize, cyRmax);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.strokeStyle = "#881337";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Đo chiều rộng nhãn R_max động để chữ không bao giờ bị tràn khung bo tròn
+                const rmaxLabel = isLn
+                    ? `ln(R_max)=${peak.lnRmax.toFixed(2)} (${peak.rmax.toFixed(2)} mm)`
+                    : `R_max = ${peak.rmax.toFixed(2)} mm`;
+                ctx.font = "700 11.5px 'JetBrains Mono', monospace";
+                const rmaxBoxW = Math.ceil(ctx.measureText(rmaxLabel).width + 18);
+                const rmaxBoxH = 26;
+                const rmaxBoxX = Math.min(padLeft + plotW - rmaxBoxW - 6, Math.max(padLeft + 6, cxRmax - rmaxBoxW + 15));
+                const rmaxBoxY = cyRmax - 38;
+
+                ctx.fillStyle = "#fff1f2";
+                ctx.strokeStyle = "#fecdd3";
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.roundRect(rmaxBoxX, rmaxBoxY, rmaxBoxW, rmaxBoxH, 5);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = "#be123c";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                ctx.fillText(rmaxLabel, rmaxBoxX + 9, rmaxBoxY + 13);
+
+                hitList.push({
+                    cx: cxRmax,
+                    cy: cyRmax,
+                    r: 10,
+                    isRmax: true,
+                    peakName: peak.name,
+                    rmax: peak.rmax,
+                    drmax: peak.drmax,
+                    lnRmax: peak.lnRmax
+                });
+            }
+
+            // 6. Hộp Chú Giải (Legend & Phương trình) ở góc trên bên phải
+            const eqBoxW = 432;
+            const eqBoxH = 104;
+            const eqBoxX = padLeft + plotW - eqBoxW - 14;
+            const eqBoxY = padTop + 14;
+
+            ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.roundRect(eqBoxX, eqBoxY, eqBoxW, eqBoxH, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            // Dòng 1: Điểm thực nghiệm (đồng bộ ký hiệu x, N)
+            ctx.fillStyle = peak.pointFill;
+            ctx.beginPath();
+            ctx.arc(eqBoxX + 20, eqBoxY + 20, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 12px 'Inter', sans-serif";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText("Điểm thực nghiệm (12 điểm đo x, N)", eqBoxX + 34, eqBoxY + 20);
+
+            // Dòng 2 & 3: Phương trình hồi quy
+            ctx.strokeStyle = peak.color;
+            ctx.lineWidth = 2.8;
+            ctx.beginPath();
+            ctx.moveTo(eqBoxX + 12, eqBoxY + 44);
+            ctx.lineTo(eqBoxX + 28, eqBoxY + 44);
+            ctx.stroke();
+
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 12px 'JetBrains Mono', monospace";
+            ctx.fillText(`N = (${peak.a.toFixed(4)} ± ${peak.da.toFixed(4)})ln(x)`, eqBoxX + 34, eqBoxY + 42);
+            ctx.fillText(`    + (${peak.b.toFixed(4)} ± ${peak.db.toFixed(4)})`, eqBoxX + 34, eqBoxY + 59);
+
+            // Dòng 4: R_tb và R_max
+            ctx.fillStyle = peak.color;
+            ctx.font = "700 12px 'JetBrains Mono', monospace";
+            ctx.fillText(`R_tb = ${peak.rtb.toFixed(4)} ± ${peak.drtb.toFixed(4)} mm`, eqBoxX + 14, eqBoxY + 84);
+
+            ctx.fillStyle = "#be123c";
+            ctx.fillText(`| R_max = ${peak.rmax.toFixed(2)} mm`, eqBoxX + 245, eqBoxY + 84);
+
+            // Tiêu đề đồ thị
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "700 16px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillText(
+                `${peak.name.toUpperCase()}: ĐỒ THỊ SỐ ĐẾM HẠT ALPHA N THEO ${isLn ? 'ln(x)' : 'KHOẢNG CÁCH x (mm)'}`,
+                padLeft + plotW / 2,
+                18
+            );
+
+            // Nhãn trục hoành
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 14px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText(
+                isLn ? "Logarit tự nhiên khoảng cách ln(x) [với x tính bằng mm]" : "Khoảng cách x (mm)",
+                padLeft + plotW / 2,
+                height - 12
+            );
+
+            // Nhãn trục tung (đồng bộ ký hiệu N)
+            ctx.save();
+            ctx.translate(20, padTop + plotH / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 14px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillText("Số đếm hạt alpha N (xung)", 0, 0);
+            ctx.restore();
+
+            ctx.restore();
+            interactiveHitboxes.set(canvas.id, hitList);
+        }
+
+        // 4. Vẽ đồ thị gộp cả 4 đỉnh
+        function drawCombinedPlot() {
+            const canvas = document.getElementById('canvasCombined');
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width;
+            const height = canvas.height;
+            const hitList = [];
+
+            ctx.save();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, width, height);
+
+            const padLeft = 94;
+            const padRight = 42;
+            const padTop = 64;
+            const padBottom = 72;
+            const plotW = width - padLeft - padRight;
+            const plotH = height - padTop - padBottom;
+
+            const isLn = state.axisMode === 'lnx';
+            const xMin = 0.0;
+            const xMax = isLn ? 4.3 : 62.0;
+            const yMin = 0;
+            const yMax = 1600;
+
+            const toCanvasX = (val) => padLeft + ((val - xMin) / (xMax - xMin)) * plotW;
+            const toCanvasY = (val) => padTop + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+            // Lưới ngang từ 0 đến 1600, bước 200
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            for (let y = 0; y <= 1600; y += 200) {
+                const cy = toCanvasY(y);
+                ctx.beginPath();
+                ctx.moveTo(padLeft, cy);
+                ctx.lineTo(padLeft + plotW, cy);
+                ctx.stroke();
+
+                ctx.fillStyle = "#334155";
+                ctx.font = "500 13.5px 'JetBrains Mono', monospace";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                ctx.fillText(y.toString(), padLeft - 12, cy);
+            }
+
+            // Lưới dọc từ 0.0 đến 4.0 (ln(x)) hoặc 0 đến 60 (x)
+            if (isLn) {
+                for (let x = 0.0; x <= 4.0 + 0.001; x += 0.5) {
+                    const cx = toCanvasX(x);
+                    ctx.beginPath();
+                    ctx.moveTo(cx, padTop);
+                    ctx.lineTo(cx, padTop + plotH);
+                    ctx.stroke();
+
+                    ctx.fillStyle = "#334155";
+                    ctx.font = "500 13.5px 'JetBrains Mono', monospace";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(x.toFixed(1), cx, padTop + plotH + 10);
+                }
+            } else {
+                for (let x = 0; x <= 60; x += 5) {
+                    const cx = toCanvasX(x);
+                    ctx.beginPath();
+                    ctx.moveTo(cx, padTop);
+                    ctx.lineTo(cx, padTop + plotH);
+                    ctx.stroke();
+
+                    ctx.fillStyle = "#334155";
+                    ctx.font = "500 13.5px 'JetBrains Mono', monospace";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(x.toString(), cx, padTop + plotH + 10);
+                }
+            }
+
+            // Khung viền
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 1.8;
+            ctx.strokeRect(padLeft, padTop, plotW, plotH);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(padLeft, padTop, plotW, plotH);
+            ctx.clip();
+
+            const numSteps = 350;
+            const curveStart = isLn ? 0.0 : 1.0;
+            const curveEnd = isLn ? 4.25 : 60.0;
+
+            peaksData.forEach((peak) => {
+                const centerPts = [];
+                const upperPts = [];
+                const lowerPts = [];
+
+                for (let i = 0; i <= numSteps; i++) {
+                    const valX = curveStart + (i / numSteps) * (curveEnd - curveStart);
+                    const lnx = isLn ? valX : Math.log(valX);
+                    const nVal = peak.a * lnx + peak.b;
+                    const dN = Math.sqrt(Math.pow(lnx * peak.da, 2) + Math.pow(peak.db, 2));
+
+                    centerPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal) });
+                    upperPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal + dN) });
+                    lowerPts.push({ x: toCanvasX(valX), y: toCanvasY(nVal - dN) });
+                }
+
+                if (state.showErrorBand) {
+                    ctx.fillStyle = peak.fillColor;
+                    ctx.beginPath();
+                    upperPts.forEach((pt, idx) => {
+                        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                        else ctx.lineTo(pt.x, pt.y);
+                    });
+                    for (let idx = lowerPts.length - 1; idx >= 0; idx--) {
+                        ctx.lineTo(lowerPts[idx].x, lowerPts[idx].y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.strokeStyle = peak.color;
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                centerPts.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                    else ctx.lineTo(pt.x, pt.y);
+                });
+                ctx.stroke();
+
+                // Điểm R_tb
+                const rtbPlotX = isLn ? Math.log(peak.rtb) : peak.rtb;
+                const rtbPlotY = peak.b / 2;
+                const cxRtb = toCanvasX(rtbPlotX);
+                const cyRtb = toCanvasY(rtbPlotY);
+
+                if (state.showRtbLine) {
+                    ctx.save();
+                    ctx.setLineDash([5, 5]);
+                    ctx.strokeStyle = peak.color;
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(cxRtb, cyRtb);
+                    ctx.lineTo(cxRtb, padTop + plotH);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    ctx.fillStyle = "#ffffff";
+                    ctx.strokeStyle = peak.color;
+                    ctx.lineWidth = 2.4;
+                    ctx.beginPath();
+                    ctx.arc(cxRtb, cyRtb, 5.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                }
+
+                // 12 điểm thực nghiệm của từng đỉnh
+                if (state.showExpPoints) {
+                    peak.points.forEach((pt) => {
+                        const plotXVal = isLn ? pt.lnx : pt.x;
+                        const cx = toCanvasX(plotXVal);
+                        const cy = toCanvasY(pt.nExp);
+
+                        if (state.showPoissonErr) {
+                            const errN = Math.sqrt(pt.nExp);
+                            const cyTop = toCanvasY(pt.nExp + errN);
+                            const cyBot = toCanvasY(Math.max(0, pt.nExp - errN));
+                            ctx.strokeStyle = peak.color;
+                            ctx.lineWidth = 1.1;
+                            ctx.beginPath();
+                            ctx.moveTo(cx, cyTop);
+                            ctx.lineTo(cx, cyBot);
+                            ctx.moveTo(cx - 3, cyTop);
+                            ctx.lineTo(cx + 3, cyTop);
+                            ctx.moveTo(cx - 3, cyBot);
+                            ctx.lineTo(cx + 3, cyBot);
+                            ctx.stroke();
+                        }
+
+                        ctx.fillStyle = peak.pointFill;
+                        ctx.strokeStyle = "#ffffff";
+                        ctx.lineWidth = 1.4;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.stroke();
+
+                        hitList.push({
+                            cx,
+                            cy,
+                            r: 8,
+                            peakName: peak.name,
+                            color: peak.color,
+                            stt: pt.stt,
+                            x: pt.x,
+                            lnx: pt.lnx,
+                            nExp: pt.nExp,
+                            nFit: pt.nFit
+                        });
+                    });
+                }
+            });
+
+            ctx.restore(); // End clip
+
+            // Đánh dấu R_max của cả 4 đỉnh trên trục hoành N=0
+            if (state.showRmaxPoint) {
+                peaksData.forEach((peak) => {
+                    const rmaxPlotX = isLn ? peak.lnRmax : peak.rmax;
+                    const cxRmax = toCanvasX(rmaxPlotX);
+                    const cyRmax = toCanvasY(0);
+
+                    const dSize = 6.5;
+                    ctx.fillStyle = peak.color;
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 1.8;
+                    ctx.beginPath();
+                    ctx.moveTo(cxRmax, cyRmax - dSize);
+                    ctx.lineTo(cxRmax + dSize, cyRmax);
+                    ctx.lineTo(cxRmax, cyRmax + dSize);
+                    ctx.lineTo(cxRmax - dSize, cyRmax);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    hitList.push({
+                        cx: cxRmax,
+                        cy: cyRmax,
+                        r: 9,
+                        isRmax: true,
+                        peakName: peak.name,
+                        rmax: peak.rmax,
+                        drmax: peak.drmax,
+                        lnRmax: peak.lnRmax
+                    });
+                });
+            }
+
+            // Bảng chú giải (Legend) cho cả 4 đỉnh
+            const legW = 635;
+            const legH = 148;
+            const legX = padLeft + plotW - legW - 18;
+            const legY = padTop + 18;
+
+            ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.roundRect(legX, legY, legW, legH, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            peaksData.forEach((peak, idx) => {
+                const rowY = legY + 24 + idx * 31;
+                ctx.strokeStyle = peak.color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(legX + 14, rowY);
+                ctx.lineTo(legX + 42, rowY);
+                ctx.stroke();
+
+                ctx.fillStyle = peak.pointFill;
+                ctx.beginPath();
+                ctx.arc(legX + 28, rowY, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "600 12.5px 'JetBrains Mono', monospace";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                ctx.fillText(
+                    `${peak.name}: N = (${peak.a.toFixed(2)})ln(x) + ${peak.b.toFixed(2)} | R_tb = ${peak.rtb.toFixed(2)} mm | R_max = ${peak.rmax.toFixed(2)} mm`,
+                    legX + 52,
+                    rowY
+                );
+            });
+
+            // Tiêu đề
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "700 18px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillText(
+                `TỔNG HỢP 4 ĐỈNH: DỮ LIỆU THỰC NGHIỆM & HỒI QUY KHOẢNG CHẠY HẠT ALPHA THEO ${isLn ? 'ln(x)' : 'x (mm)'}`,
+                padLeft + plotW / 2,
+                20
+            );
+
+            // Nhãn trục hoành
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 15px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText(
+                isLn ? "Logarit tự nhiên khoảng cách ln(x) [với x tính bằng mm]" : "Khoảng cách x (mm)",
+                padLeft + plotW / 2,
+                height - 14
+            );
+
+            // Nhãn trục tung (đồng bộ ký hiệu N)
+            ctx.save();
+            ctx.translate(22, padTop + plotH / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "600 15px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillText("Số đếm hạt alpha N (xung)", 0, 0);
+            ctx.restore();
+
+            ctx.restore();
+            interactiveHitboxes.set(canvas.id, hitList);
+        }
+
+        // Render tất cả đồ thị
+        function renderAllPlots() {
+            peaksData.forEach((peak, index) => {
+                const canvas = document.getElementById(`canvasPeak${index}`);
+                drawSingleScientificPlot(canvas, peak);
+            });
+            drawCombinedPlot();
+        }
+
+        // Thiết lập Tooltip tương tác khi di chuột qua các điểm trên Canvas
+        function setupCanvasTooltips() {
+            const tooltip = document.getElementById('plotTooltip');
+            const canvasIds = ['canvasPeak0', 'canvasPeak1', 'canvasPeak2', 'canvasPeak3', 'canvasCombined'];
+
+            canvasIds.forEach(id => {
+                const canvas = document.getElementById(id);
+                canvas.addEventListener('mousemove', (e) => {
+                    const rect = canvas.getBoundingClientRect();
+                    const scaleX = canvas.width / rect.width;
+                    const scaleY = canvas.height / rect.height;
+                    const mouseX = (e.clientX - rect.left) * scaleX;
+                    const mouseY = (e.clientY - rect.top) * scaleY;
+
+                    const hits = interactiveHitboxes.get(id) || [];
+                    let found = null;
+                    for (const h of hits) {
+                        const dx = mouseX - h.cx;
+                        const dy = mouseY - h.cy;
+                        if (dx * dx + dy * dy <= h.r * h.r) {
+                            found = h;
+                            break;
+                        }
+                    }
+
+                    if (found) {
+                        if (found.isYIntercept) {
+                            tooltip.innerHTML = `
+                                <div class="font-bold text-sky-300 mb-1">${found.peakName} • Giao điểm trục tung</div>
+                                <div>Giao điểm trục tung (ln(x) = 0, x = 1 mm):</div>
+                                <div>N = <span class="font-bold text-emerald-300">${found.b.toFixed(4)} ± ${found.db.toFixed(4)} xung</span></div>
+                            `;
+                        } else if (found.isRmax) {
+                            tooltip.innerHTML = `
+                                <div class="font-bold text-rose-400 mb-1">${found.peakName} • Tầm bay cực đại R<sub>max</sub></div>
+                                <div>R<sub>max</sub> = <span class="font-bold text-white">${found.rmax.toFixed(2)} ± ${found.drmax.toFixed(2)} mm</span></div>
+                                <div>ln(R<sub>max</sub>) = -b/a = ${found.lnRmax.toFixed(4)}</div>
+                                <div>Tại giao điểm trục hoành: N = 0 xung</div>
+                            `;
+                        } else {
+                            const diff = found.nExp - found.nFit;
+                            tooltip.innerHTML = `
+                                <div class="font-bold text-indigo-300 mb-1">${found.peakName} • Điểm thực nghiệm STT #${found.stt}</div>
+                                <div>Khoảng cách x = <span class="font-bold text-white">${found.x.toFixed(2)} mm</span> (ln x = ${found.lnx.toFixed(4)})</div>
+                                <div>Số đếm thực nghiệm N = <span class="font-bold text-emerald-300">${found.nExp} xung</span></div>
+                                <div>Giá trị hồi quy N(x) = <span class="text-slate-200">${found.nFit.toFixed(2)} xung</span></div>
+                                <div>Độ lệch (N<sub>TN</sub> - N<sub>LT</sub>) = <span class="text-amber-300">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} xung</span></div>
+                            `;
+                        }
+                        tooltip.classList.remove('hidden');
+                        const ttWidth = tooltip.offsetWidth || 280;
+                        const ttHeight = tooltip.offsetHeight || 100;
+                        const leftPos = Math.min(window.innerWidth - ttWidth - 12, e.clientX + 16);
+                        const topPos = Math.min(window.innerHeight - ttHeight - 12, Math.max(12, e.clientY - 20));
+                        tooltip.style.left = `${Math.max(12, leftPos)}px`;
+                        tooltip.style.top = `${topPos}px`;
+                    } else {
+                        tooltip.classList.add('hidden');
+                    }
+                });
+
+                canvas.addEventListener('mouseleave', () => {
+                    tooltip.classList.add('hidden');
+                });
+            });
+        }
+
+        // Tải 1 đồ thị riêng lẻ
+        window.downloadSinglePlot = function(index) {
+            const canvas = document.getElementById(`canvasPeak${index}`);
+            const link = document.createElement('a');
+            link.download = `Do_thi_Dinh_${index + 1}_${state.axisMode}_kem_diem_do_va_Rmax.png`;
+            link.href = canvas.toDataURL('image/png', 1.0);
+            link.click();
+        };
+
+        // Xuất ảnh lưới 2x2 độ phân giải cao để chèn vào LaTeX
+        document.getElementById('btnExportGrid').addEventListener('click', () => {
+            const offCanvas = document.createElement('canvas');
+            const singleW = 840;
+            const singleH = 560;
+            const gap = 24;
+            const margin = 24;
+            offCanvas.width = singleW * 2 + gap + margin * 2;
+            offCanvas.height = singleH * 2 + gap + margin * 2;
+
+            const ctx = offCanvas.getContext('2d');
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+
+            const positions = [
+                { x: margin, y: margin },
+                { x: margin + singleW + gap, y: margin },
+                { x: margin, y: margin + singleH + gap },
+                { x: margin + singleW + gap, y: margin + singleH + gap }
+            ];
+
+            peaksData.forEach((_, idx) => {
+                const srcCanvas = document.getElementById(`canvasPeak${idx}`);
+                ctx.drawImage(srcCanvas, positions[idx].x, positions[idx].y);
+            });
+
+            const link = document.createElement('a');
+            link.download = `4_Do_Thi_Hoi_Quy_Alpha_${state.axisMode}_kem_Rmax.png`;
+            link.href = offCanvas.toDataURL('image/png', 1.0);
+            link.click();
+        });
+
+        // Xuất ảnh đồ thị gộp 4 đỉnh
+        document.getElementById('btnExportCombined').addEventListener('click', () => {
+            const canvas = document.getElementById('canvasCombined');
+            const link = document.createElement('a');
+            link.download = `Do_Thi_Tong_Hop_4_Dinh_${state.axisMode}_kem_Rmax.png`;
+            link.href = canvas.toDataURL('image/png', 1.0);
+            link.click();
+        });
+
+        // Chuyển đổi các Tab hiển thị
+        function switchTab(tabName) {
+            state.activeTab = tabName;
+            const tabs = {
+                grid: { btn: document.getElementById('tabGrid'), sec: document.getElementById('sectionGrid') },
+                combined: { btn: document.getElementById('tabCombined'), sec: document.getElementById('sectionCombined') },
+                table: { btn: document.getElementById('tabTable'), sec: document.getElementById('sectionTable') }
+            };
+
+            Object.keys(tabs).forEach(k => {
+                if (k === tabName) {
+                    tabs[k].btn.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition tab-active";
+                    tabs[k].sec.classList.remove('hidden');
+                } else {
+                    tabs[k].btn.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition tab-inactive";
+                    tabs[k].sec.classList.add('hidden');
+                }
+            });
+        }
+
+        document.getElementById('tabGrid').addEventListener('click', () => switchTab('grid'));
+        document.getElementById('tabCombined').addEventListener('click', () => switchTab('combined'));
+        document.getElementById('tabTable').addEventListener('click', () => switchTab('table'));
+
+        // Chuyển đổi trục x (mm) và trục ln(x)
+        const btnLnX = document.getElementById('modeLnX');
+        const btnX = document.getElementById('modeX');
+
+        btnX.addEventListener('click', () => {
+            state.axisMode = 'x';
+            btnX.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow-sm";
+            btnLnX.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition text-indigo-900 hover:bg-indigo-100/70";
+            renderAllPlots();
+        });
+
+        btnLnX.addEventListener('click', () => {
+            state.axisMode = 'lnx';
+            btnLnX.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow-sm";
+            btnX.className = "px-3.5 py-1.5 rounded-lg text-sm font-semibold transition text-indigo-900 hover:bg-indigo-100/70";
+            renderAllPlots();
+        });
+
+        // Sự kiện bật/tắt các thành phần trên đồ thị
+        document.getElementById('chkExpPoints').addEventListener('change', (e) => {
+            state.showExpPoints = e.target.checked;
+            renderAllPlots();
+        });
+
+        document.getElementById('chkPoissonErr').addEventListener('change', (e) => {
+            state.showPoissonErr = e.target.checked;
+            renderAllPlots();
+        });
+
+        document.getElementById('chkErrorBand').addEventListener('change', (e) => {
+            state.showErrorBand = e.target.checked;
+            renderAllPlots();
+        });
+
+        document.getElementById('chkRtbLine').addEventListener('change', (e) => {
+            state.showRtbLine = e.target.checked;
+            renderAllPlots();
+        });
+
+        document.getElementById('chkRmaxPoint').addEventListener('change', (e) => {
+            state.showRmaxPoint = e.target.checked;
+            renderAllPlots();
+        });
+
+        // Khởi chạy ứng dụng
+        window.onload = () => {
+            renderSummaryCards();
+            renderDataTables();
+            renderAllPlots();
+            setupCanvasTooltips();
+        };
+    </script>
+</body>
+</html>
